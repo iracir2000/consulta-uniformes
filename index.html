@@ -22,6 +22,7 @@ button:disabled{opacity:.6}.person{margin-top:20px}.name{font-size:21px;font-wei
 .loading{display:none;text-align:center;margin-top:12px;color:#607371}footer{text-align:center;color:#82918f;font-size:12px;margin:22px 0}
 @media(max-width:390px){.grid{grid-template-columns:1fr}}
 .cal-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.cal-nav button{width:44px;margin:0;padding:8px}.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.cal-dia{padding:8px 0;border-radius:8px;font-size:14px}.cal-troca{background:#087443;color:white;font-weight:bold}.cal-hoje{outline:2px solid #2563eb;outline-offset:-2px}.cal-semana{font-size:12px;color:#607371;font-weight:bold}
+.cal-cancelada{background:#fee2e2;color:#991b1b;text-decoration:line-through}
 </style></head>
 <body><div class="container">
 <header><div class="logo">👕👖</div><div class="title">Consulta de Uniformes</div>
@@ -29,7 +30,7 @@ button:disabled{opacity:.6}.person{margin-top:20px}.name{font-size:21px;font-wei
 <section class="box"><label for="cracha">Número do crachá</label>
 <input id="cracha" inputmode="numeric" autocomplete="off" placeholder="Digite seu crachá">
 <button id="consultar">Consultar</button><div class="loading" id="loading">Consultando...</div>
-<div id="resultado"></div><p id="proximaTroca" class="date" aria-live="polite"></p><button id="abrirCalendario" type="button" aria-expanded="false">📅 Calendário de trocas de uniformes</button></section><section class="box" id="calendario" hidden aria-label="Calendário de trocas"><div class="cal-nav"><button id="mesAnterior" type="button" aria-label="Mês anterior">‹</button><strong id="mesTitulo" aria-live="polite"></strong><button id="mesSeguinte" type="button" aria-label="Próximo mês">›</button></div><div id="diasCalendario" class="cal-grid"></div><p class="date">🟢 Troca programada · 🔵 Hoje</p><p id="datasMes" class="date"></p><p class="date">Datas previstas, sujeitas a alterações.</p></section><footer>Sistema de consulta de uniformes</footer></div>
+<div id="resultado"></div><p id="proximaTroca" class="date" aria-live="polite"></p><button id="abrirCalendario" type="button" aria-expanded="false">📅 Calendário de trocas de uniformes</button></section><section class="box" id="calendario" hidden aria-label="Calendário de trocas"><div class="cal-nav"><button id="mesAnterior" type="button" aria-label="Mês anterior">‹</button><strong id="mesTitulo" aria-live="polite"></strong><button id="mesSeguinte" type="button" aria-label="Próximo mês">›</button></div><div id="diasCalendario" class="cal-grid"></div><p class="date">🟢 Troca programada · 🔵 Hoje · 🔴 Data alterada</p><p id="datasMes" class="date"></p><p class="date">Datas previstas, sujeitas a alterações.</p></section><footer>Sistema de consulta de uniformes</footer></div>
 <script src="./calendario.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
