@@ -39,6 +39,19 @@ h2{font-size:20px;margin:0 0 12px}.small{font-size:13px;color:#607371;line-heigh
 <div id="summary"></div>
 <button id="importBtn" class="hidden">Confirmar e importar</button>
 <div id="progress"></div>
+<section class="summary" id="calendarAdmin">
+<h2>📅 Gerenciar calendário</h2>
+<p class="small">Selecione uma troca original. As observações serão públicas. Não inclua dados pessoais.</p>
+<label for="calOriginal">Data original</label><input type="date" id="calOriginal" min="2026-12-02" step="14" value="2026-12-02">
+<label for="calNew">Nova data (para reagendar)</label><input type="date" id="calNew">
+<label for="calNote">Observação pública</label><input id="calNote" maxlength="250" placeholder="Ex.: feriado">
+<button type="button" id="calMove">Reagendar troca</button>
+<button type="button" class="danger" id="calCancel">Cancelar troca</button>
+<button type="button" class="secondary" id="calRestore">Restaurar data original</button>
+<button type="button" class="secondary" id="calRefresh">Atualizar alterações</button>
+<p id="calMessage" role="status" class="small"></p>
+<div id="calList"></div>
+</section>
 </section>
 </div>
 
@@ -64,7 +77,7 @@ async function checkAdmin(){
   if(!session){$("loginBox").classList.remove("hidden");$("adminBox").classList.add("hidden");return}
   const {data,isError,error}=await client.rpc("is_admin");
   if(error||data!==true){await client.auth.signOut();msg($("loginMsg"),"Este usuário não possui acesso administrativo.","error");return}
-  $("loginBox").classList.add("hidden");$("adminBox").classList.remove("hidden");$("userInfo").textContent=session.user.email||"Usuário autenticado";
+  $("loginBox").classList.add("hidden");$("adminBox").classList.remove("hidden");$("userInfo").textContent=session.user.email||"Usuário autenticado";window.loadCalendarAdmin?.();
 }
 $("loginBtn").onclick=async()=>{
   const email=$("email").value.trim(),password=$("password").value;
@@ -132,6 +145,44 @@ $("importBtn").onclick=async()=>{
     $("progress").innerHTML='<div class="msg error"><b>Importação interrompida.</b><br>'+((e&&e.message)||"Erro desconhecido")+'<br><span class="small">A versão anterior continua preservada se a nova não foi ativada.</span></div>';
   }finally{$("importBtn").disabled=false;$("validateBtn").disabled=false}
 };
+(() => {
+const table="calendar_exceptions", day=86400000, anchor=Date.UTC(2026,11,2);
+const el=id=>document.getElementById(id);
+const buttons=["calMove","calCancel","calRestore","calRefresh"];
+const fmt=s=>s?s.split("-").reverse().join("/"):"";
+let busy=false;
+function valid(s){const t=Date.parse(s+"T00:00:00Z");return Number.isFinite(t)&&t>=anchor&&(t-anchor)%(14*day)===0;}
+function status(s){el("calMessage").textContent=s;}
+async function refresh(){
+ const {data,error}=await client.from(table).select("original_date,status,new_date,note").order("original_date");
+ if(error)throw error;
+ const list=el("calList");list.replaceChildren();
+ if(!data.length){list.textContent="Nenhuma alteração registrada.";return;}
+ for(const row of data){
+ const item=document.createElement("button");item.type="button";item.className="secondary";
+ item.textContent=fmt(row.original_date)+" — "+(row.status==="cancelled"?"Cancelada":"Reagendada para "+fmt(row.new_date))+(row.note?" — "+row.note:"");
+ item.onclick=()=>{el("calOriginal").value=row.original_date;el("calNew").value=row.new_date||"";el("calNote").value=row.note||"";};
+ list.append(item);
+ }
+}
+async function run(action){
+ if(busy)return;
+ const original=el("calOriginal").value,newDate=el("calNew").value,note=el("calNote").value.trim();
+ if(action!=="refresh"&&!valid(original)){status("Selecione uma quarta-feira válida da programação quinzenal.");return;}
+ if(action==="rescheduled"&&(!newDate||newDate===original)){status("Informe uma nova data diferente da original.");return;}
+ if(action!=="refresh"&&!confirm("Confirmar alteração no calendário?"))return;
+ busy=true;buttons.forEach(id=>el(id).disabled=true);
+ try{
+ const {data:admin,error:authError}=await client.rpc("is_admin");if(authError||admin!==true)throw Error("Acesso administrativo necessário.");
+ if(action==="restore"){const {error}=await client.from(table).delete().eq("original_date",original);if(error)throw error;}
+ else if(action!=="refresh"){const {error}=await client.from(table).upsert({original_date:original,status:action,new_date:action==="rescheduled"?newDate:null,note},{onConflict:"original_date"});if(error)throw error;}
+ await refresh();status(action==="refresh"?"Lista atualizada.":"Alteração registrada.");
+ }catch(e){status("Erro: "+(e.message||"Não foi possível concluir."));}
+ finally{busy=false;buttons.forEach(id=>el(id).disabled=false);}
+}
+el("calMove").onclick=()=>run("rescheduled");el("calCancel").onclick=()=>run("cancelled");el("calRestore").onclick=()=>run("restore");el("calRefresh").onclick=()=>run("refresh");
+window.loadCalendarAdmin=()=>run("refresh");
+})();
 checkAdmin();
 </script>
 </body>
