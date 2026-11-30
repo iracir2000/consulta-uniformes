@@ -146,7 +146,7 @@ $("importBtn").onclick=async()=>{
   }finally{$("importBtn").disabled=false;$("validateBtn").disabled=false}
 };
 (() => {
-const table="calendar_exceptions_test", day=86400000, anchor=Date.UTC(2026,11,2);
+const table="calendar_exceptions", day=86400000, anchor=Date.UTC(2026,11,2);
 const el=id=>document.getElementById(id);
 const buttons=["calMove","calCancel","calRestore","calRefresh"];
 const fmt=s=>s?s.split("-").reverse().join("/"):"";
