@@ -22,7 +22,7 @@ function nextDate(){
 }
 async function refresh(){
  try{
- const all=[];for(let offset=0;;offset+=500){const {data,error}=await client.from("calendar_exceptions_test").select("original_date,status,new_date,note").order("original_date").range(offset,offset+499);if(error)throw error;all.push(...data);if(data.length<500)break;}
+ const all=[];for(let offset=0;;offset+=500){const {data,error}=await client.from("calendar_exceptions").select("original_date,status,new_date,note").order("original_date").range(offset,offset+499);if(error)throw error;all.push(...data);if(data.length<500)break;}
  exceptions=new Map(all.map(r=>[parse(r.original_date),r]));ready=true;
  }catch(e){ready=false;}
  nextDate();render();
