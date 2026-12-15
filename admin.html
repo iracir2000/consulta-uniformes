@@ -32,14 +32,14 @@ h2{font-size:20px;margin:0 0 12px}.small{font-size:13px;color:#607371;line-heigh
 
 <section class="box hidden" id="adminBox">
 <div class="topbar"><div><h2>Importar Base de Dados</h2><div class="small" id="userInfo"></div></div><button class="secondary" id="logoutBtn">Sair</button></div>
-<p class="small">Selecione a planilha completa. O sistema usará somente a aba <b>BASE DE DADOS</b>, validará as colunas e criará uma nova versão sem apagar o histórico anterior.</p>
+<p class="small">Selecione a planilha completa. O sistema usará as abas <b>BASE DE DADOS</b>, <b>CADASTRO</b> e <b>REAPROVEITAMENTO DE UNIFORMES</b>. A consulta e os indicadores serão atualizados após a conclusão.</p>
 <input id="file" type="file" accept=".xlsx,.xlsm,.xls">
 <button id="validateBtn" disabled>Validar planilha</button>
 <div id="fileMsg"></div>
 <div id="summary"></div>
 <button id="importBtn" class="hidden">Confirmar e importar</button>
 <div id="progress"></div>
-<section class="summary" id="calendarAdmin">
+<section class="summary" id="managerAdmin"><h2>Gerenciamento de gestores</h2><p class="small">Cadastre a conta confirmada no Supabase antes de liberar. Bloquear remove a autorização, não a conta.</p><label for="managerEmail">E-mail do gestor</label><input id="managerEmail" type="email" autocomplete="off"><button id="managerAllow">Liberar / reativar</button><button id="managerBlock" class="danger">Bloquear</button><button id="managerRefresh" class="secondary">Atualizar lista</button><p id="managerStatus" role="status" class="small"></p><div id="managerList"></div></section><section class="summary" id="calendarAdmin">
 <h2>📅 Gerenciar calendário</h2>
 <p class="small">Selecione uma troca original. As observações serão públicas. Não inclua dados pessoais.</p>
 <label for="calOriginal">Data original</label><input type="date" id="calOriginal" min="2026-12-02" step="14" value="2026-12-02">
@@ -62,9 +62,9 @@ const SUPABASE_URL="https://zmevkfzefhadclyrrdxm.supabase.co";
 const SUPABASE_KEY="sb_publishable_QIElPV1So45rJMUopN1Pdg_Nb8CY_m4";
 const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const $=id=>document.getElementById(id);
-let preparedRows=null, selectedFile=null;
+let preparedRows=null, preparedActive=null, preparedReuse=null, selectedFile=null;
 
-function msg(el,text,type=""){el.innerHTML='<div class="msg '+type+'">'+text+'</div>'}
+function msg(el,text,type=""){const d=document.createElement("div");d.className="msg "+type;d.textContent=text;el.replaceChildren(d)}
 function clean(v){return v===undefined||v===null||v===""?null:v}
 function excelDate(v){
   if(v instanceof Date) return v.toISOString().slice(0,10);
@@ -77,7 +77,7 @@ async function checkAdmin(){
   if(!session){$("loginBox").classList.remove("hidden");$("adminBox").classList.add("hidden");return}
   const {data,isError,error}=await client.rpc("is_admin");
   if(error||data!==true){await client.auth.signOut();msg($("loginMsg"),"Este usuário não possui acesso administrativo.","error");return}
-  $("loginBox").classList.add("hidden");$("adminBox").classList.remove("hidden");$("userInfo").textContent=session.user.email||"Usuário autenticado";window.loadCalendarAdmin?.();
+  $("loginBox").classList.add("hidden");$("adminBox").classList.remove("hidden");$("userInfo").textContent=session.user.email||"Usuário autenticado";window.loadCalendarAdmin?.();window.loadManagers?.();
 }
 $("loginBtn").onclick=async()=>{
   const email=$("email").value.trim(),password=$("password").value;
@@ -98,7 +98,7 @@ $("validateBtn").onclick=async()=>{
     if(!wb.SheetNames.includes("BASE DE DADOS"))throw new Error('A aba "BASE DE DADOS" não foi encontrada.');
     const ws=wb.Sheets["BASE DE DADOS"];
     const rows=XLSX.utils.sheet_to_json(ws,{defval:null,raw:true});
-    const required=["Crachá","Nome","Turno","Data","Camisa","Calça","Motivo","Gestor"];
+    const required=["Crachá","Nome","Turno","Data","Camisa","Calça","Motivo","Gestor","Area"];
     if(!rows.length)throw new Error("A aba BASE DE DADOS está vazia.");
     const cols=Object.keys(rows[0]);
     const missing=required.filter(c=>!cols.includes(c));
@@ -107,43 +107,46 @@ $("validateBtn").onclick=async()=>{
     preparedRows=rows.map((r,i)=>{
       const cracha=Number(r["Crachá"]);
       const data=excelDate(r["Data"]);
-      if(!Number.isFinite(cracha)||!data){if(errors.length<10)errors.push("Linha "+(i+2)+": crachá ou data inválidos.");return null}
+      if(!Number.isSafeInteger(cracha)||cracha<=0||!data||!Number.isFinite(Date.parse(data))||new Date(data).toISOString().slice(0,10)!==data||!Number.isFinite(Number(r["Camisa"]??0))||!Number.isFinite(Number(r["Calça"]??0))){if(errors.length<10)errors.push("Linha "+(i+2)+": crachá ou data inválidos.");return null}
       return {
         cracha:Math.trunc(cracha),nome:String(clean(r["Nome"])??"").trim(),turno:clean(r["Turno"])===null?null:String(r["Turno"]),
-        data,camisa:clean(r["Camisa"])===null?null:Number(r["Camisa"]),calca:clean(r["Calça"])===null?null:Number(r["Calça"]),
+        data,camisa:Number(r["Camisa"]??0),calca:Number(r["Calça"]??0),area:clean(r["Area"])===null?null:String(r["Area"]),
         motivo:clean(r["Motivo"])===null?null:String(r["Motivo"]),gestor:clean(r["Gestor"])===null?null:String(r["Gestor"])
       };
     }).filter(Boolean);
     if(errors.length)throw new Error(errors.join("<br>"));
-    $("summary").innerHTML='<div class="summary"><b>Planilha validada.</b><br>Arquivo: '+selectedFile.name+'<br>Registros prontos: <b>'+preparedRows.length.toLocaleString("pt-BR")+'</b><br>Aba utilizada: <b>BASE DE DADOS</b></div>';
+    if(!wb.Sheets["CADASTRO"])throw Error("Aba CADASTRO ausente.");
+    const active=XLSX.utils.sheet_to_json(wb.Sheets["CADASTRO"],{defval:null,raw:true});
+    if(!active.length)throw Error("CADASTRO vazio.");
+    for(const c of ["CRACHÁ","NOME","ÁREA","TURNO","GESTOR"])if(!Object.keys(active[0]).includes(c))throw Error("Coluna ausente no CADASTRO: "+c);
+    const seen=new Set();
+    preparedActive=active.map((r,i)=>{const cracha=Number(r["CRACHÁ"]),nome=String(r["NOME"]??"").trim();if(!Number.isSafeInteger(cracha)||cracha<=0||!nome||seen.has(cracha))throw Error("CADASTRO linha "+(i+2)+": crachá inválido, duplicado ou nome vazio.");seen.add(cracha);return {cracha,nome,area:String(r["ÁREA"]??""),turno:String(r["TURNO"]??""),gestor:String(r["GESTOR"]??"")};});
+    const reuseSheet=wb.Sheets["REAPROVEITAMENTO DE UNIFORMES"];if(!reuseSheet)throw Error("Aba REAPROVEITAMENTO DE UNIFORMES ausente.");
+    const reuseRows=XLSX.utils.sheet_to_json(reuseSheet,{defval:null,raw:true});if(!reuseRows.length)throw Error("Reaproveitamento vazio.");
+    const keys=["MÊS","CAMISAS DEVOLVIDAS","CAMISAS REAPROVEITADAS","CALÇAS DEVOLVIDAS","CALÇAS REAPROVEITADAS"],months=new Set();
+    preparedReuse=reuseRows.map((row,i)=>{const r=Object.fromEntries(Object.entries(row).map(([k,v])=>[k.trim().replace(/\s+/g," "),v]));if(keys.some(k=>!(k in r)))throw Error("Colunas de reaproveitamento ausentes.");const d=excelDate(r[keys[0]]),q=keys.slice(1).map(k=>r[k]===null||r[k]===""?NaN:Number(r[k]));if(!d||!Number.isFinite(Date.parse(d))||new Date(d).toISOString().slice(0,10)!==d||!d.endsWith("-01")||months.has(d)||q.some(n=>!Number.isSafeInteger(n)||n<0||n>2147483647)||q[1]>q[0]||q[3]>q[2])throw Error("Reaproveitamento linha "+(i+2)+": mês ou quantidades inválidos.");months.add(d);return {mes:d,camisas_devolvidas:q[0],camisas_reaproveitadas:q[1],calcas_devolvidas:q[2],calcas_reaproveitadas:q[3]};});
+    $("summary").textContent="Histórico: "+preparedRows.length.toLocaleString("pt-BR")+" registros | Cadastro: "+preparedActive.length.toLocaleString("pt-BR")+" funcionários | Reaproveitamento: "+preparedReuse.length+" meses | Sem crachás duplicados no cadastro.";
     $("importBtn").classList.remove("hidden");msg($("fileMsg"),"Tudo certo. Confira o resumo e, se estiver correto, confirme a importação.","ok");
   }catch(e){preparedRows=null;$("importBtn").classList.add("hidden");msg($("fileMsg"),e.message||"Erro ao validar a planilha.","error")}
   finally{$("validateBtn").disabled=false}
 };
 
 $("importBtn").onclick=async()=>{
-  if(!preparedRows||!preparedRows.length)return;
-  if(!confirm("Confirma a importação desta base? A nova versão substituirá a versão atual nas consultas."))return;
-  $("importBtn").disabled=true;$("validateBtn").disabled=true;$("progress").textContent="Criando nova versão...";
-  try{
-    const {data:batch,error:be}=await client.from("import_batches").insert({file_name:selectedFile.name,row_count:preparedRows.length,status:"pending",notes:"Importação pela Área ADM"}).select("id").single();
-    if(be)throw be;
-    const batchId=batch.id, chunkSize=500;
-    for(let i=0;i<preparedRows.length;i+=chunkSize){
-      const chunk=preparedRows.slice(i,i+chunkSize).map(r=>({...r,import_batch_id:batchId}));
-      const {error}=await client.from("uniform_movements").insert(chunk);
-      if(error)throw error;
-      $("progress").textContent="Importando: "+Math.min(i+chunkSize,preparedRows.length).toLocaleString("pt-BR")+" / "+preparedRows.length.toLocaleString("pt-BR");
-    }
-    const {error:arch}=await client.from("import_batches").update({status:"archived"}).eq("status","active");
-    if(arch)throw arch;
-    const {error:act}=await client.from("import_batches").update({status:"active",row_count:preparedRows.length}).eq("id",batchId);
-    if(act)throw act;
-    $("progress").innerHTML='<div class="msg ok"><b>Importação concluída!</b><br>'+preparedRows.length.toLocaleString("pt-BR")+' registros agora estão na base atual.</div>';
-    $("importBtn").classList.add("hidden");preparedRows=null;
-  }catch(e){
-    $("progress").innerHTML='<div class="msg error"><b>Importação interrompida.</b><br>'+((e&&e.message)||"Erro desconhecido")+'<br><span class="small">A versão anterior continua preservada se a nova não foi ativada.</span></div>';
-  }finally{$("importBtn").disabled=false;$("validateBtn").disabled=false}
+ if(!preparedRows?.length||!preparedActive?.length||!preparedReuse?.length)return;
+ if(!confirm("Confirmar importação da base oficial?"))return;
+ $("importBtn").disabled=true;$("validateBtn").disabled=true;$("file").disabled=true;$("logoutBtn").disabled=true;
+ let batchId=null;
+ try{
+ const {data:admin,error:ae}=await client.rpc("is_admin");if(ae||admin!==true)throw Error("Acesso administrativo necessário.");
+ const {data:batch,error:be}=await client.from("import_batches_v3").insert({file_name:selectedFile.name,row_count:preparedRows.length,active_count:preparedActive.length,status:"pending"}).select("id").single();if(be)throw be;batchId=batch.id;
+ for(const [table,rows] of [["uniform_movements_v3",preparedRows],["funcionarios_ativos_v3",preparedActive],["uniform_reuse_v3",preparedReuse]]){
+ for(let i=0;i<rows.length;i+=500){const {error}=await client.from(table).insert(rows.slice(i,i+500).map(r=>({...r,import_batch_id:batchId})));if(error)throw error;$("progress").textContent=table+": "+Math.min(i+500,rows.length)+" / "+rows.length;}
+ const {count,error}=await client.from(table).select("*",{count:"exact",head:true}).eq("import_batch_id",batchId);if(error||count!==rows.length)throw Error("Contagem não conferida: "+table);
+ }
+ const {error}=await client.from("import_batches_v3").update({status:"completed"}).eq("id",batchId).eq("status","pending").select("id").single();if(error)throw error;
+ $("progress").textContent="Importação concluída! Lote "+batchId;$("importBtn").classList.add("hidden");preparedRows=null;preparedActive=null;
+ }catch(e){if(batchId)await client.from("import_batches_v3").update({status:"failed"}).eq("id",batchId).eq("status","pending");$("progress").textContent="Importação interrompida: "+(e.message||"Erro desconhecido");}
+ finally{$("importBtn").disabled=false;$("validateBtn").disabled=false;$("file").disabled=false;$("logoutBtn").disabled=false;}
 };
 (() => {
 const table="calendar_exceptions", day=86400000, anchor=Date.UTC(2026,11,2);
@@ -182,6 +185,26 @@ async function run(action){
 }
 el("calMove").onclick=()=>run("rescheduled");el("calCancel").onclick=()=>run("cancelled");el("calRestore").onclick=()=>run("restore");el("calRefresh").onclick=()=>run("refresh");
 window.loadCalendarAdmin=()=>run("refresh");
+})();
+(() => {
+const ids=["managerAllow","managerBlock","managerRefresh"];let busy=false;
+async function run(allow){
+if(busy)return;
+const email=$("managerEmail").value.trim();
+if(allow!==null&&(!$("managerEmail").checkValidity()||!email)){ $("managerStatus").textContent="Informe um e-mail válido.";return;}
+if(allow!==null&&!confirm((allow?"Liberar ":"Bloquear ")+email+" na versão oficial?"))return;
+busy=true;ids.forEach(id=>$(id).disabled=true);
+try{
+if(allow!==null){const {error}=await client.rpc("manage_report_access_v3",{p_email:email,p_allow:allow});if(error)throw error;}
+const {data,error}=await client.rpc("list_report_access_v3");if(error)throw error;
+$("managerList").replaceChildren();
+for(const row of data){const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent=row.email;b.onclick=()=>$("managerEmail").value=row.email;$("managerList").append(b);}
+if(!data.length)$("managerList").textContent="Nenhum gestor autorizado.";
+$("managerStatus").textContent=allow===null?"Lista de gestores autorizados.":allow?"Acesso liberado.":"Acesso bloqueado.";
+}catch(e){$("managerStatus").textContent="Erro: "+(e.message||"Não foi possível concluir.");}
+finally{busy=false;ids.forEach(id=>$(id).disabled=false);}
+}
+$("managerAllow").onclick=()=>run(true);$("managerBlock").onclick=()=>run(false);$("managerRefresh").onclick=()=>run(null);window.loadManagers=()=>run(null);
 })();
 checkAdmin();
 </script>
